@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Inventory Policy Simulation</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f9f9f7; color: #1a1a18; padding: 2rem; max-width: 980px; margin: 0 auto; }
+    h1 { font-size: 20px; font-weight: 500; margin-bottom: 4px; }
+    .subtitle { font-size: 13px; color: #666; margin-bottom: 1.5rem; }
+    .section-label { font-size: 11px; font-weight: 500; color: #888; text-transform: uppercase; letter-spacing: .05em; margin: 0 0 8px; }
+    .ctrl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 10px; margin-bottom: 1rem; }
+    .ctrl-card { background: #f0efe8; border-radius: 8px; padding: 10px 14px; }
+    .ctrl-label { font-size: 12px; color: #666; margin-bottom: 5px; }
+    .ctrl-row { display: flex; align-items: center; gap: 8px; }
+    .ctrl-val { font-size: 13px; font-weight: 500; min-width: 36px; text-align: right; }
+    input[type=range] { flex: 1; accent-color: #378ADD; }
+    .derived-bar { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin-bottom: 1.25rem; padding: 12px 16px; background: #dbeeff; border-radius: 8px; }
+    .derived-item { font-size: 12px; color: #185FA5; }
+    .derived-val { font-size: 16px; font-weight: 500; color: #185FA5; }
+    .metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 1.25rem; }
+    .metric { background: #f0efe8; border-radius: 8px; padding: 10px 14px; }
+    .metric-label { font-size: 11px; color: #888; margin-bottom: 3px; }
+    .metric-val { font-size: 19px; font-weight: 500; }
+    .metric-val.sq  { color: #378ADD; }
+    .metric-val.mdp { color: #1D9E75; }
+    .tabs { display: flex; gap: 4px; margin-bottom: 10px; flex-wrap: wrap; }
+    .tab { padding: 5px 13px; font-size: 12px; border-radius: 8px; border: 1px solid #ccc; cursor: pointer; background: transparent; color: #555; }
+    .tab.active { background: #dbeeff; color: #185FA5; border-color: transparent; }
+    .legend { display: flex; gap: 14px; font-size: 12px; color: #666; margin-bottom: 8px; flex-wrap: wrap; }
+    .ld { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 3px; vertical-align: middle; }
+    .chart-wrap { position: relative; width: 100%; height: 250px; }
+    .policy-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .policy-table th { font-weight: 500; color: #888; text-align: left; padding: 4px 8px; border-bottom: 1px solid #ddd; }
+    .policy-table td { padding: 4px 8px; border-bottom: 1px solid #eee; }
+    .ob { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; font-weight: 500; }
+    .oy { background: #e6f4ec; color: #2d7a4f; }
+    .on { background: #f0efe8; color: #888; }
+    .info-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 1rem; font-size: 13px; color: #555; }
+    button#run-btn { font-size: 12px; padding: 5px 16px; border-radius: 6px; border: 1px solid #aaa; cursor: pointer; background: #fff; }
+    button#run-btn:hover { background: #f0f0f0; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+    @media (prefers-color-scheme: dark) {
+      body { background: #1c1c1a; color: #e8e8e4; }
+      .ctrl-card, .metric { background: #2a2a28; }
+      .ctrl-label, .section-label, .legend, .info-row { color: #aaa; }
+      .derived-bar { background: #0d2a45; }
+      .derived-item, .derived-val { color: #7fc0f0; }
+      .tab { border-color: #555; color: #aaa; }
+      .tab.active { background: #1a3a5c; color: #7fc0f0; }
+      button#run-btn { background: #2a2a28; border-color: #555; color: #ddd; }
+      button#run-btn:hover { background: #333; }
+      .policy-table th { color: #aaa; border-bottom-color: #444; }
+      .policy-table td { border-bottom-color: #333; }
+      .oy { background: #1a3d2b; color: #5cc98a; }
+      .on { background: #2a2a28; color: #888; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Inventory Policy Simulation</h1>
+  <p class="subtitle">Comparing (s, Q) policy with computed ROP &amp; safety stock vs MDP optimal policy &nbsp;·&nbsp; Normal demand</p>
+
+  <div class="section-label">Demand distribution &amp; lead time</div>
+  <div class="ctrl-grid">
+    <div class="ctrl-card">
+      <div class="ctrl-label">Mean demand (μ)</div>
+      <div class="ctrl-row"><input type="range" min="1" max="30" value="10" id="mu" step="1"><span class="ctrl-val" id="mu-v">10</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Std deviation (σ)</div>
+      <div class="ctrl-row"><input type="range" min="0" max="10" value="2" id="sigma" step="0.5"><span class="ctrl-val" id="sigma-v">2.0</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Lead time (L, periods)</div>
+      <div class="ctrl-row"><input type="range" min="0" max="10" value="2" id="lt" step="1"><span class="ctrl-val" id="lt-v">2</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Service level z-score</div>
+      <div class="ctrl-row"><input type="range" min="1.0" max="3.0" value="1.65" id="zsl" step="0.05"><span class="ctrl-val" id="zsl-v">1.65</span></div>
+    </div>
+  </div>
+
+  <div class="section-label">Cost &amp; policy parameters</div>
+  <div class="ctrl-grid">
+    <div class="ctrl-card">
+      <div class="ctrl-label">Order quantity (Q)</div>
+      <div class="ctrl-row"><input type="range" min="5" max="80" value="30" id="oq" step="1"><span class="ctrl-val" id="oq-v">30</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Holding cost (h)</div>
+      <div class="ctrl-row"><input type="range" min="0.5" max="5" value="1" id="hc" step="0.5"><span class="ctrl-val" id="hc-v">1.0</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Backorder cost (b)</div>
+      <div class="ctrl-row"><input type="range" min="2" max="30" value="5" id="bc" step="1"><span class="ctrl-val" id="bc-v">5</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Order cost (K)</div>
+      <div class="ctrl-row"><input type="range" min="0" max="50" value="10" id="oc" step="1"><span class="ctrl-val" id="oc-v">10</span></div>
+    </div>
+    <div class="ctrl-card">
+      <div class="ctrl-label">Simulation periods (T)</div>
+      <div class="ctrl-row"><input type="range" min="100" max="1000" value="500" id="tp" step="100"><span class="ctrl-val" id="tp-v">500</span></div>
+    </div>
+  </div>
+
+  <div class="derived-bar" id="derived-bar">
+    <div class="derived-item">Safety stock (SS)<br><span class="derived-val" id="d-ss">—</span></div>
+    <div class="derived-item">Reorder point (ROP = s)<br><span class="derived-val" id="d-rop">—</span></div>
+    <div class="derived-item">Demand over LT (μ·L)<br><span class="derived-val" id="d-dlt">—</span></div>
+    <div class="derived-item">σ over lead time<br><span class="derived-val" id="d-slt">—</span></div>
+  </div>
+
+  <div class="info-row">
+    <span>MDP: discount factor γ = 0.95 · value iteration · states: inventory ∈ [−30, 80]</span>
+    <button id="run-btn">Run simulation</button>
+  </div>
+
+  <div class="metric-grid" id="metrics-out"></div>
+
+  <div class="legend">
+    <span><span class="ld" style="background:#378ADD"></span>(s,Q) policy</span>
+    <span><span class="ld" style="background:#1D9E75"></span>MDP optimal policy</span>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="showTab('cost')">Cost over time</button>
+    <button class="tab" onclick="showTab('inv')">Inventory level</button>
+    <button class="tab" onclick="showTab('mdp')">MDP policy table</button>
+  </div>
+
+  <div id="tab-cost" class="tab-panel active">
+    <div class="chart-wrap"><canvas id="costChart" role="img" aria-label="Cumulative cost comparison of sQ vs MDP policy over simulation periods"></canvas></div>
+  </div>
+  <div id="tab-inv" class="tab-panel">
+    <div class="chart-wrap"><canvas id="invChart" role="img" aria-label="Inventory level over time for sQ and MDP policies"></canvas></div>
+  </div>
+  <div id="tab-mdp" class="tab-panel">
+    <p style="font-size:12px;color:#888;margin-bottom:6px;">Optimal MDP order quantity for each inventory state</p>
+    <div style="overflow-x:auto">
+      <table class="policy-table">
+        <thead><tr><th>Inventory level</th><th>Order qty</th><th>Action</th><th>V*(state)</th></tr></thead>
+        <tbody id="mdp-tbody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+  <script>
+    let costCI = null, invCI = null;
+
+    function showTab(n) {
+      document.querySelectorAll('.tab-panel').forEach(el => el.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach((el, i) => el.classList.toggle('active', ['cost','inv','mdp'][i] === n));
+      document.getElementById('tab-' + n).classList.add('active');
+    }
+
+    function normalCDF(x) {
+      const a1=0.254829592, a2=-0.284496736, a3=1.421413741, a4=-1.453152027, a5=1.061405429, p=0.3275911;
+      const sign = x < 0 ? -1 : 1;
+      x = Math.abs(x) / Math.sqrt(2);
+      const t = 1 / (1 + p * x);
+      const y = 1 - ((((a5*t+a4)*t+a3)*t+a2)*t+a1)*t*Math.exp(-x*x);
+      return 0.5 * (1 + sign * y);
+    }
+
+    function sampleNormal(mu, sd) {
+      let u = 0, v = 0;
+      while (!u) u = Math.random();
+      while (!v) v = Math.random();
+      return Math.max(0, Math.round(mu + sd * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)));
+    }
+
+    function getParams() {
+      return {
+        mu:    +document.getElementById('mu').value,
+        sigma: +document.getElementById('sigma').value,
+        L:     +document.getElementById('lt').value,
+        z:     +document.getElementById('zsl').value,
+        Q:     +document.getElementById('oq').value,
+        h:     +document.getElementById('hc').value,
+        b:     +document.getElementById('bc').value,
+        K:     +document.getElementById('oc').value,
+        T:     +document.getElementById('tp').value
+      };
+    }
+
+    function computeROP(mu, sigma, L, z) {
+      const dlt = mu * L;
+      const slt = sigma * Math.sqrt(Math.max(L, 0));
+      const ss  = z * slt;
+      const rop = dlt + ss;
+      return { dlt, slt, ss, rop };
+    }
+
+    function updateDerived() {
+      const { mu, sigma, L, z } = getParams();
+      const { dlt, slt, ss, rop } = computeROP(mu, sigma, L, z);
+      document.getElementById('d-ss').textContent  = ss.toFixed(1);
+      document.getElementById('d-rop').textContent = rop.toFixed(1);
+      document.getElementById('d-dlt').textContent = dlt.toFixed(1);
+      document.getElementById('d-slt').textContent = slt.toFixed(2);
+    }
+
+    function stageCost(inv, order, h, b, K) {
+      let c = order > 0 ? K : 0;
+      if (inv >= 0) c += h * inv; else c += b * Math.abs(inv);
+      return c;
+    }
+
+    function buildDemandProbs(mu, sigma) {
+      const maxD = Math.round(mu + 5 * Math.max(sigma, 0.01));
+      const probs = [];
+      for (let d = 0; d <= maxD; d++) {
+        const p = sigma < 0.01
+          ? (d === Math.round(mu) ? 1 : 0)
+          : normalCDF((d + 0.5 - mu) / sigma) - normalCDF((d - 0.5 - mu) / sigma);
+        if (p > 1e-9) probs.push({ d, p: Math.max(0, p) });
+      }
+      const tot = probs.reduce((s, x) => s + x.p, 0);
+      probs.forEach(x => x.p /= tot);
+      return probs;
+    }
+
+    function solveMDP(mu, sigma, h, b, K, gamma = 0.95) {
+      const INV_MIN = -30, INV_MAX = 80, MAX_ORDER = 60;
+      const nS = INV_MAX - INV_MIN + 1;
+      const V = new Array(nS).fill(0);
+      const policy = new Array(nS).fill(0);
+      const probs = buildDemandProbs(mu, sigma);
+
+      for (let iter = 0; iter < 600; iter++) {
+        const newV = new Array(nS).fill(0);
+        for (let si = 0; si < nS; si++) {
+          const inv = si + INV_MIN;
+          let bestVal = Infinity, bestA = 0;
+          for (let a = 0; a <= MAX_ORDER; a++) {
+            const iao = inv + a;
+            let val = stageCost(inv, a, h, b, K);
+            let ef = 0;
+            for (const { d, p } of probs) {
+              const ni = Math.max(INV_MIN, Math.min(INV_MAX, iao - d));
+              ef += p * V[ni - INV_MIN];
+            }
+            val += gamma * ef;
+            if (val < bestVal) { bestVal = val; bestA = a; }
+          }
+          newV[si] = bestVal;
+          policy[si] = bestA;
+        }
+        let diff = 0;
+        for (let i = 0; i < nS; i++) diff = Math.max(diff, Math.abs(newV[i] - V[i]));
+        for (let i = 0; i < nS; i++) V[i] = newV[i];
+        if (diff < 0.01) break;
+      }
+      return { policy, V, INV_MIN, INV_MAX };
+    }
+
+    function simulate(p, mdp) {
+      const { mu, sigma, L, z, Q, h, b, K, T } = p;
+      const { rop } = computeROP(mu, sigma, L, z);
+      const s = Math.round(rop);
+      const { policy, INV_MIN, INV_MAX } = mdp;
+
+      let inv_sq  = Math.round(mu * 3);
+      let inv_mdp = Math.round(mu * 3);
+      let pen_sq = 0, pen_mdp = 0;
+      const sqC = [], mdpC = [], sqI = [], mdpI = [];
+      let cumSQ = 0, cumMDP = 0;
+
+      const pipe_sq  = new Array(L + 1).fill(0);
+      const pipe_mdp = new Array(L + 1).fill(0);
+
+      for (let t = 0; t < T; t++) {
+        if (L > 0) {
+          inv_sq  += pipe_sq[0];
+          inv_mdp += pipe_mdp[0];
+          for (let i = 0; i < L; i++) { pipe_sq[i] = pipe_sq[i+1]; pipe_mdp[i] = pipe_mdp[i+1]; }
+          pipe_sq[L] = 0; pipe_mdp[L] = 0;
+        }
+
+        const d = sampleNormal(mu, sigma);
+        const order_sq  = inv_sq  <= s ? Q : 0;
+        const stIdx     = Math.max(INV_MIN, Math.min(INV_MAX, inv_mdp)) - INV_MIN;
+        const order_mdp = policy[stIdx];
+
+        if (L > 0) { pipe_sq[L] = order_sq; pipe_mdp[L] = order_mdp; }
+        else { inv_sq += order_sq; inv_mdp += order_mdp; }
+
+        cumSQ  += stageCost(inv_sq,  order_sq,  h, b, K);
+        cumMDP += stageCost(inv_mdp, order_mdp, h, b, K);
+        if (inv_sq  < 0) pen_sq++;
+        if (inv_mdp < 0) pen_mdp++;
+        sqC.push(cumSQ);  mdpC.push(cumMDP);
+        sqI.push(inv_sq); mdpI.push(inv_mdp);
+
+        inv_sq  -= d;
+        inv_mdp -= d;
+      }
+      return { sqC, mdpC, sqI, mdpI, pen_sq, pen_mdp, s };
+    }
+
+    function run() {
+      const p = getParams();
+      updateDerived();
+      const mdp = solveMDP(p.mu, p.sigma, p.h, p.b, p.K);
+      const sim = simulate(p, mdp);
+      const T = p.T;
+
+      const avgSQ   = (sim.sqC[T-1]  / T).toFixed(1);
+      const avgMDP  = (sim.mdpC[T-1] / T).toFixed(1);
+      const avgISQ  = (sim.sqI.reduce((a,v) => a+v, 0)  / T).toFixed(1);
+      const avgIMDP = (sim.mdpI.reduce((a,v) => a+v, 0) / T).toFixed(1);
+      const saving  = (((sim.sqC[T-1] - sim.mdpC[T-1]) / Math.max(1, sim.sqC[T-1])) * 100).toFixed(1);
+      const slSQ    = (((T - sim.pen_sq)  / T) * 100).toFixed(1);
+      const slMDP   = (((T - sim.pen_mdp) / T) * 100).toFixed(1);
+
+      document.getElementById('metrics-out').innerHTML = `
+        <div class="metric"><div class="metric-label">Avg cost/period — (s,Q)</div><div class="metric-val sq">${avgSQ}</div></div>
+        <div class="metric"><div class="metric-label">Avg cost/period — MDP</div><div class="metric-val mdp">${avgMDP}</div></div>
+        <div class="metric"><div class="metric-label">Avg inventory — (s,Q)</div><div class="metric-val sq">${avgISQ}</div></div>
+        <div class="metric"><div class="metric-label">Avg inventory — MDP</div><div class="metric-val mdp">${avgIMDP}</div></div>
+        <div class="metric"><div class="metric-label">Fill rate — (s,Q)</div><div class="metric-val sq">${slSQ}%</div></div>
+        <div class="metric"><div class="metric-label">Fill rate — MDP</div><div class="metric-val mdp">${slMDP}%</div></div>
+        <div class="metric"><div class="metric-label">MDP cost saving</div><div class="metric-val mdp">${saving}%</div></div>
+      `;
+
+      const step   = Math.max(1, Math.floor(T / 120));
+      const lbl    = Array.from({length:T}, (_,i) => i+1).filter((_,i) => i%step===0);
+      const sqCS   = sim.sqC.filter((_,i) => i%step===0);
+      const mdpCS  = sim.mdpC.filter((_,i) => i%step===0);
+      const sqIS   = sim.sqI.filter((_,i) => i%step===0);
+      const mdpIS  = sim.mdpI.filter((_,i) => i%step===0);
+
+      if (costCI) costCI.destroy();
+      costCI = new Chart(document.getElementById('costChart'), {
+        type: 'line',
+        data: { labels: lbl, datasets: [
+          { label:'(s,Q)', data: sqCS,  borderColor:'#378ADD', backgroundColor:'transparent', borderWidth:2, pointRadius:0, tension:0.3 },
+          { label:'MDP',   data: mdpCS, borderColor:'#1D9E75', backgroundColor:'transparent', borderWidth:2, pointRadius:0, borderDash:[6,3], tension:0.3 }
+        ]},
+        options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{display:false} },
+          scales: { x:{title:{display:true,text:'Period',font:{size:11}}}, y:{title:{display:true,text:'Cumulative cost',font:{size:11}}} } }
+      });
+
+      if (invCI) invCI.destroy();
+      invCI = new Chart(document.getElementById('invChart'), {
+        type: 'line',
+        data: { labels: lbl, datasets: [
+          { label:'(s,Q)', data: sqIS,  borderColor:'#378ADD', backgroundColor:'transparent', borderWidth:1.5, pointRadius:0, tension:0.2 },
+          { label:'MDP',   data: mdpIS, borderColor:'#1D9E75', backgroundColor:'transparent', borderWidth:1.5, pointRadius:0, borderDash:[6,3], tension:0.2 }
+        ]},
+        options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{display:false} },
+          scales: { x:{title:{display:true,text:'Period',font:{size:11}}}, y:{title:{display:true,text:'Inventory level',font:{size:11}}} } }
+      });
+
+      const { policy, V, INV_MIN, INV_MAX } = mdp;
+      const rows = [];
+      for (let inv = INV_MAX; inv >= INV_MIN; inv -= 2) {
+        const idx = inv - INV_MIN;
+        const a = policy[idx];
+        rows.push(`<tr><td>${inv}</td><td>${a}</td><td><span class="ob ${a>0?'oy':'on'}">${a>0?'Order '+a:'Wait'}</span></td><td>${V[idx].toFixed(1)}</td></tr>`);
+      }
+      document.getElementById('mdp-tbody').innerHTML = rows.join('');
+    }
+
+    const sliders = [
+      ['mu','mu-v',0], ['sigma','sigma-v',1], ['lt','lt-v',0], ['zsl','zsl-v',2],
+      ['oq','oq-v',0], ['hc','hc-v',1], ['bc','bc-v',0], ['oc','oc-v',0], ['tp','tp-v',0]
+    ];
+    sliders.forEach(([id, oid, dec]) => {
+      const el = document.getElementById(id);
+      const out = document.getElementById(oid);
+      el.addEventListener('input', () => { out.textContent = parseFloat(el.value).toFixed(dec); updateDerived(); });
+    });
+    document.getElementById('run-btn').addEventListener('click', run);
+    updateDerived();
+    run();
+  </script>
+</body>
+</html>
